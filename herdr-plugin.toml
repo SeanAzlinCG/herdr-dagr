@@ -20,9 +20,8 @@ description = "Your agent swarm as a live DAG: an orchestration graph with attem
 min_herdr_version = "0.8.0"
 platforms = ["linux", "macos", "windows"]
 
-# GitHub installs download and verify a binary only when its release commit
-# matches the installed source revision. Unreleased or locally changed refs
-# fall back to Cargo; `plugin link` skips build commands, so contributors run
+# Installs always build the checked-out source with Cargo; nothing is
+# downloaded. `plugin link` skips build commands, so contributors run
 # scripts/build.sh (Unix) or scripts/build.ps1 (Windows).
 [[build]]
 platforms = ["linux", "macos"]

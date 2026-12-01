@@ -200,10 +200,11 @@ fn project_line(row: &Row, w: usize, selected: bool) -> (String, Option<(usize, 
         &format!("{} ", style::state_glyph(&row.state)),
         Style::bold(style::state_color(&row.state)),
     );
+    let text = if row.fold.is_some() { style::FOLDED_TEXT } else { style::TEXT };
     x = l.put(
         x,
         &trunc(&row.name, status_x.saturating_sub(x)),
-        Style::bold(style::TEXT),
+        Style::bold(text),
     );
     if !row.title.is_empty() && x + 3 < status_x {
         x = l.put(
@@ -212,7 +213,7 @@ fn project_line(row: &Row, w: usize, selected: bool) -> (String, Option<(usize, 
                 &format!(" · {}", row.title),
                 status_x.saturating_sub(x + 1),
             ),
-            Style::fg(style::TEXT),
+            Style::fg(text),
         );
     }
     if !row.chips.is_empty() && x + 2 < status_x {

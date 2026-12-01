@@ -264,7 +264,7 @@ enum NodeRef {
     T(usize),        // task with no attempts (stub row)
 }
 
-struct Ix<'a> {
+pub(crate) struct Ix<'a> {
     tasks: &'a [Task],
     projects: &'a [Project],
     task_by_id: std::collections::HashMap<&'a str, usize>,
@@ -285,7 +285,7 @@ struct Ix<'a> {
 }
 
 impl<'a> Ix<'a> {
-    fn new(doc: &'a Doc) -> Self {
+    pub(crate) fn new(doc: &'a Doc) -> Self {
         let tasks: &[Task] = doc.tasks.as_deref().unwrap_or(&[]);
         let projects = doc.projects.as_slice();
         let mut node_counts: std::collections::HashMap<&str, usize> =
@@ -412,6 +412,29 @@ impl<'a> Ix<'a> {
             .and_then(|id| self.project_by_id.get(id).copied())
     }
 
+    pub(crate) fn project_parent_id(&self, project_id: &str) -> Option<&'a str> {
+        let &pi = self.project_by_id.get(project_id)?;
+        self.projects[self.project_parent(pi)?].id.as_deref()
+    }
+
+    pub(crate) fn project_breadcrumb(&self, project_id: &str) -> String {
+        self.breadcrumb(self.project_by_id.get(project_id).copied())
+    }
+
+    fn breadcrumb(&self, project: Option<usize>) -> String {
+        let Some(mut pi) = project else { return "run root".into() };
+        let mut path = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while seen.insert(pi) {
+            let project = &self.projects[pi];
+            path.push(project.title.as_deref().or(project.id.as_deref()).unwrap_or("?"));
+            let Some(parent) = self.project_parent(pi) else { break };
+            pi = parent;
+        }
+        path.reverse();
+        path.join(" / ")
+    }
+
     /// Nearest shared project; `None` is the run/root project.
     fn project_lca(&self, a: Option<usize>, b: Option<usize>) -> Option<usize> {
         let (Some(a), Some(b)) = (a, b) else { return None };
@@ -489,6 +512,29 @@ impl<'a> Ix<'a> {
     /// cross top-level projects).
     fn task_project(&self, ti: usize) -> Option<usize> {
         self.task_projects.get(ti).copied().flatten()
+    }
+
+    pub(crate) fn task_breadcrumb(&self, task_id: &str) -> String {
+        self.breadcrumb(self.task_by_id.get(task_id).and_then(|&ti| self.task_project(ti)))
+    }
+
+    pub(crate) fn direct_project_tasks(&self, project_id: &str) -> impl Iterator<Item = &'a Task> + '_ {
+        let pi = self.project_by_id.get(project_id).copied();
+        self.tasks.iter().enumerate().filter_map(move |(ti, task)| {
+            (pi.is_some() && self.task_project(ti) == pi).then_some(task)
+        })
+    }
+
+    pub(crate) fn selection_state(&self, key: &str) -> Option<String> {
+        if let Some(&(ti, ai)) = self.attempt_by_id.get(key) {
+            return Some(effective_state(self, NodeRef::A(ti, ai)));
+        }
+        if let Some(&ti) = self.task_by_id.get(key) {
+            return Some(effective_state(self, self.current_node(ti)));
+        }
+        key.strip_prefix("project:")
+            .and_then(|id| self.project_by_id.get(id).copied())
+            .map(|pi| project_row(self, pi, "").state)
     }
 
     fn same_project(&self, a: usize, b: usize) -> bool {
@@ -1032,16 +1078,7 @@ pub fn key_exists(doc: &Doc, key: &str) -> bool {
 /// Effective state for one unambiguous interactive identity. Focus cards use
 /// this rather than re-deriving lifecycle semantics independently.
 pub fn selection_state(doc: &Doc, key: &str) -> Option<String> {
-    let ix = Ix::new(doc);
-    if let Some(&(ti, ai)) = ix.attempt_by_id.get(key) {
-        return Some(effective_state(&ix, NodeRef::A(ti, ai)));
-    }
-    if let Some(&ti) = ix.task_by_id.get(key) {
-        return Some(effective_state(&ix, ix.current_node(ti)));
-    }
-    key.strip_prefix("project:")
-        .and_then(|id| ix.project_by_id.get(id).copied())
-        .map(|pi| project_row(&ix, pi, "").state)
+    Ix::new(doc).selection_state(key)
 }
 
 /// Does a row answer this search? Matched fields: row key, display name,

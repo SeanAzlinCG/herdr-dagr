@@ -2,7 +2,7 @@
 
 Your agent swarm as a live DAG, in a [herdr](https://herdr.dev) pane.
 
-[![the compact dagr cockpit at 72 columns: trace above a docked active-work inspector](assets/pane-cockpit.png)](https://raw.githubusercontent.com/aemrebarut/herdr-dagr/main/assets/pane-cockpit.png)
+[![the compact dagr cockpit at 72 columns: trace above a docked active-work inspector](assets/pane-cockpit.png)](https://raw.githubusercontent.com/SeanAzlinCG/herdr-dagr/main/assets/pane-cockpit.png)
 
 > *Dagr* is the Norse personification of day: he rides across the sky once
 > per cycle and illuminates everything below. Also, it's a DAG. With herdr's r.
@@ -25,15 +25,15 @@ actually checked the result.
 Ask your agent to read this README. Feeling lazy? Copy this prompt:
 
 ```
-Read https://raw.githubusercontent.com/aemrebarut/herdr-dagr/main/README.md
+Read https://raw.githubusercontent.com/SeanAzlinCG/herdr-dagr/main/README.md
 and tell me what it does and whether it fits the way I run agents.
 ```
 
 ### No more questions, how do I get this?
 
 ```sh
-herdr plugin install aemrebarut/herdr-dagr                            # prebuilt on released tags
-npx skills add aemrebarut/herdr-dagr --skill dagr-producer -g         # teach your agent to feed it
+herdr plugin install SeanAzlinCG/herdr-dagr                            # prebuilt on released tags
+npx skills add SeanAzlinCG/herdr-dagr --skill dagr-producer -g         # teach your agent to feed it
 ```
 
 The last command is what makes the pane useful: it installs the producer
@@ -99,7 +99,7 @@ Install the producer skill into your agent. It teaches any agent to
 write and maintain the run file:
 
 ```sh
-npx skills add aemrebarut/herdr-dagr --skill dagr-producer -g
+npx skills add SeanAzlinCG/herdr-dagr --skill dagr-producer -g
 ```
 
 For an agent without a skill system, paste the file into its
@@ -194,7 +194,7 @@ it. Press `d` or `esc` to return to the exact graph position.
 
 At wide widths, the same graph and inspector gain a right-hand attention queue:
 
-[![the wide dagr sidecar: trace and attention queue above the compact active-work inspector](assets/pane-sidecar.png)](https://raw.githubusercontent.com/aemrebarut/herdr-dagr/main/assets/pane-sidecar.png)
+[![the wide dagr sidecar: trace and attention queue above the compact active-work inspector](assets/pane-sidecar.png)](https://raw.githubusercontent.com/SeanAzlinCG/herdr-dagr/main/assets/pane-sidecar.png)
 
 Both PNGs are 2× mobile-friendly exports of real renderer output. The SVG
 source captures live beside them and remain regenerable with
@@ -251,9 +251,9 @@ path.
 ## Install
 
 ```sh
-herdr plugin install aemrebarut/herdr-dagr   # checksum-verified prebuilt on released tags
+herdr plugin install SeanAzlinCG/herdr-dagr   # checksum-verified prebuilt on released tags
 herdr plugin action invoke open-dagr --plugin herdr-dagr
-npx skills add aemrebarut/herdr-dagr --skill dagr-producer -g   # teach your agent to feed it
+npx skills add SeanAzlinCG/herdr-dagr --skill dagr-producer -g   # teach your agent to feed it
 ```
 
 Released revisions download a matching binary for macOS (Apple or Intel),
@@ -327,7 +327,7 @@ Cargo is required only when building from source.
 - [`skills/dagr-producer/`](skills/dagr-producer/SKILL.md): the skill
   that teaches any agent to set up and maintain a run graph against the
   contract, looping on `dagr check` for feedback. Install it with
-  `npx skills add aemrebarut/herdr-dagr --skill dagr-producer -g`, or
+  `npx skills add SeanAzlinCG/herdr-dagr --skill dagr-producer -g`, or
   print the bundled copy with `dagr --skill`. Its `examples/` are held
   strict-clean by the test suite.
 - [`assets/`](assets/): mobile-friendly README PNGs and their SVG source

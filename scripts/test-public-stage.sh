@@ -113,7 +113,7 @@ assert compact < wide, "compact mobile figure must appear before the wide sideca
 assert "(assets/pane-cockpit.svg)" not in readme
 assert "(assets/pane-sidecar.svg)" not in readme
 for name in ("pane-cockpit.png", "pane-sidecar.png"):
-    assert f"](https://raw.githubusercontent.com/aemrebarut/herdr-dagr/main/assets/{name})" in readme
+    assert f"](https://raw.githubusercontent.com/SeanAzlinCG/herdr-dagr/main/assets/{name})" in readme
 PY
 
 echo "public staging parity OK"

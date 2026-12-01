@@ -36,6 +36,7 @@ pub const FAILED: u8 = 167;
 pub const REJECTED: u8 = 209; // orange — a human/review sent it back
 pub const EDGE: u8 = 240;
 pub const TEXT: u8 = 252;
+pub const FOLDED_TEXT: u8 = 247; // folded project label: dimmer than TEXT, brighter than dim MUTED
 pub const MUTED: u8 = 245;
 pub const ACCENT: u8 = 141; // all relational ink: » ← ▍ tags
 pub const RULE: u8 = 238;

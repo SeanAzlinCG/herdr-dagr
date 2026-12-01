@@ -1403,7 +1403,6 @@ pub fn build(
 
         if w.rows.last().is_some_and(|row| row.has_kids) && w.folded.contains(&key) {
             let mut states = [0usize; SIGNAL_KINDS];
-            let mut hidden = 0usize;
             for ti in 0..w.ix.tasks.len() {
                 if w.ix.project_is_within(w.ix.task_project(ti), pi) {
                     tally_signal(w.ix.task_signal(ti), &mut states);
@@ -1413,15 +1412,13 @@ pub fn build(
                 if w
                     .ix
                     .project_is_within(w.ix.task_project(w.ix.task_index(n)), pi)
-                    && w.covered.insert(n)
                 {
-                    hidden += 1;
+                    w.covered.insert(n);
                 }
             }
             let mut stack = children.to_vec();
             while let Some(child) = stack.pop() {
                 if project_seen.insert(child) {
-                    hidden += 1;
                     stack.extend(
                         project_children
                             .get(child)
@@ -1435,7 +1432,6 @@ pub fn build(
             row.glyph = '▸';
             row.glyph_color = chip.hot.unwrap_or(style::ACCENT);
             row.hot = chip.hot.is_some();
-            row.title = format!("folded project · {} hidden", hidden);
             row.fold = Some(chip);
             return;
         }
@@ -2851,6 +2847,8 @@ mod tests {
         assert_eq!(root.glyph, '▸');
         assert!(root.fold.is_some());
         assert_eq!(root.name, "ROOT", "a project fold preserves its identity");
+        let open_root = open.rows.iter().find(|row| row.key == "project:ROOT").unwrap();
+        assert_eq!(root.title, open_root.title, "a folded project keeps its unfolded title");
 
         let zoomed = build(
             &doc,

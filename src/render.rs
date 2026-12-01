@@ -6,7 +6,7 @@
 //! of (state, width, presentation mode).
 
 use crate::contract::{Attempt, Doc, Task};
-use crate::model::{parse_min, GateJoin, Row, Scene, Seg};
+use crate::model::{parse_min, GateJoin, Ix, Row, Scene, Seg};
 use crate::style::{self, paint, trunc, Line, Style};
 use unicode_width::UnicodeWidthStr;
 
@@ -186,7 +186,8 @@ fn head_min_width(row: &Row, name_prefix: usize) -> usize {
 fn project_line(row: &Row, w: usize, selected: bool) -> (String, Option<(usize, usize)>) {
     let mut l = Line::new(w);
     let status_w = seg_width(&row.status).min(30);
-    let min_head = 4 + row.name.width().min(8); // ▾ + gap + state node + gap + useful id
+    let name_min = row.name.width().min(8);
+    let min_head = 4 + name_min; // ▾ + gap + state node + gap + useful id
     let show_status =
         status_w > 0 && w > 1 + row.rail.width() + min_head + 2 + status_w;
     let status_x = if show_status { w.saturating_sub(status_w + 1) } else { w };
@@ -201,11 +202,15 @@ fn project_line(row: &Row, w: usize, selected: bool) -> (String, Option<(usize, 
         Style::bold(style::state_color(&row.state)),
     );
     let text = if row.fold.is_some() { style::FOLDED_TEXT } else { style::TEXT };
-    x = l.put(
-        x,
-        &trunc(&row.name, status_x.saturating_sub(x)),
-        Style::bold(text),
-    );
+    let mut name_room = status_x.saturating_sub(x + usize::from(show_status));
+    if row.fold.is_some() && !row.title.is_empty() {
+        let room = status_x.saturating_sub(x + 1 + name_min);
+        let title_room = 3 + row.title.width().min(9); // separator plus a recognizable title prefix
+        if room >= title_room.min(8) {
+            name_room = name_min + room.saturating_sub(title_room);
+        }
+    }
+    x = l.put(x, &trunc(&row.name, name_room), Style::bold(text));
     if !row.title.is_empty() && x + 3 < status_x {
         x = l.put(
             x,
@@ -219,14 +224,14 @@ fn project_line(row: &Row, w: usize, selected: bool) -> (String, Option<(usize, 
     if !row.chips.is_empty() && x + 2 < status_x {
         x = seg_put(&mut l, x + 2, &row.chips, status_x.saturating_sub(1));
     }
-    if show_status && x + 2 < status_x {
-        l.put(
-            x + 1,
-            &"─".repeat(status_x.saturating_sub(x + 2)),
-            Style::dim(style::RULE),
-        );
-    }
-    if show_status && status_x > x + 1 {
+    if show_status {
+        if x + 2 < status_x {
+            l.put(
+                x + 1,
+                &"─".repeat(status_x - x - 2),
+                Style::dim(style::RULE),
+            );
+        }
         seg_put(&mut l, status_x, &row.status, w.saturating_sub(1));
     }
     (
@@ -694,8 +699,18 @@ fn operational_summary(
         return ("awaiting review".into(), Style::fg(style::REVIEW));
     }
     if matches!(state, "queued" | "waiting" | "ready" | "unassigned") {
-        if let Some(summary) = dependency_summary(doc, task) {
-            return (summary, Style::dim(style::MUTED));
+        let show_relations = matches!(state, "queued" | "waiting")
+            || task.kind.as_deref() == Some("gate");
+        if show_relations {
+            if let Some(mut summary) = dependency_summary(doc, task) {
+                if state == "unassigned" {
+                    summary.push_str(" · needs assignment");
+                }
+                return (summary, Style::dim(style::MUTED));
+            }
+        }
+        if state == "unassigned" {
+            return ("needs assignment".into(), Style::dim(style::MUTED));
         }
         return ("ready · no unmet dependencies".into(), Style::fg(style::DONE));
     }
@@ -1391,24 +1406,6 @@ pub fn focus_card(
     lines
 }
 
-fn project_breadcrumb(doc: &Doc, project_id: Option<&str>) -> String {
-    let Some(mut current) = project_id else { return "run root".into() };
-    let mut path = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    while seen.insert(current.to_string()) {
-        let Some(project) = doc.projects.iter().find(|project| project.id.as_deref() == Some(current))
-        else {
-            path.push(current.to_string());
-            break;
-        };
-        path.push(project.title.as_deref().or(project.id.as_deref()).unwrap_or(current).to_string());
-        let Some(parent) = project.parent.as_deref() else { break };
-        current = parent;
-    }
-    path.reverse();
-    if path.is_empty() { "run root".into() } else { path.join(" / ") }
-}
-
 fn relation_row(label: &str, relations: &[(String, String)], width: usize) -> String {
     let mut line = Line::new(width);
     let content_x = if width >= 48 { 14 } else { 9.min(width.saturating_sub(1)) };
@@ -1473,6 +1470,7 @@ fn selected_lens_row(key: &str, title: &str, state: &str, glyph: char, width: us
 /// dependencies and gate fan-in remain truthful after the full trace is
 /// compressed. Direct nodes keep short labels; overflow becomes dots/counts.
 fn focus_lens(doc: &Doc, scene: &Scene, key: &str, width: usize) -> (Vec<String>, usize) {
+    let ix = Ix::new(doc);
     if let Some((task, attempt)) = find_selection(doc, key) {
         let tid = task.id.as_deref().unwrap_or(key);
         let input_ids = task.inputs.as_deref().unwrap_or(&task.deps);
@@ -1495,7 +1493,7 @@ fn focus_lens(doc: &Doc, scene: &Scene, key: &str, width: usize) -> (Vec<String>
                 })
             })
             .collect::<Vec<_>>();
-        let state = crate::model::selection_state(doc, key).unwrap_or_else(|| "queued".into());
+        let state = ix.selection_state(key).unwrap_or_else(|| "queued".into());
         let glyph = scene
             .rows
             .iter()
@@ -1503,7 +1501,7 @@ fn focus_lens(doc: &Doc, scene: &Scene, key: &str, width: usize) -> (Vec<String>
             .map(|row| row.glyph)
             .unwrap_or_else(|| style::state_glyph(&state));
         let display = attempt.and_then(|a| a.id.as_deref()).unwrap_or(tid);
-        let scope = project_breadcrumb(doc, task.project.as_deref());
+        let scope = ix.task_breadcrumb(tid);
         let mut scope_line = Line::new(width);
         scope_line.put(1.min(width), "scope", Style::dim(style::MUTED));
         scope_line.put(
@@ -1528,14 +1526,13 @@ fn focus_lens(doc: &Doc, scene: &Scene, key: &str, width: usize) -> (Vec<String>
     // projects/tasks below. They have no model identity and no task action.
     if let Some(id) = key.strip_prefix("project:") {
         if let Some(project) = doc.projects.iter().find(|project| project.id.as_deref() == Some(id)) {
-            let inputs = project
-                .parent
-                .as_deref()
+            let inputs = ix
+                .project_parent_id(id)
                 .map(|parent| {
                     let project_key = format!("project:{parent}");
                     vec![(
                         parent.to_string(),
-                        crate::model::selection_state(doc, &project_key).unwrap_or_else(|| "queued".into()),
+                        ix.selection_state(&project_key).unwrap_or_else(|| "queued".into()),
                     )]
                 })
                 .unwrap_or_default();
@@ -1548,25 +1545,20 @@ fn focus_lens(doc: &Doc, scene: &Scene, key: &str, width: usize) -> (Vec<String>
                     let child_key = format!("project:{child_id}");
                     (
                         child_id.to_string(),
-                        crate::model::selection_state(doc, &child_key).unwrap_or_else(|| "queued".into()),
+                        ix.selection_state(&child_key).unwrap_or_else(|| "queued".into()),
                     )
                 })
                 .collect::<Vec<_>>();
             outputs.extend(
-                doc.tasks
-                    .as_deref()
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter(|task| task.project.as_deref() == Some(id))
-                    .map(|task| {
-                        (
-                            task.id.clone().unwrap_or_else(|| "?".into()),
-                            task.state.clone().unwrap_or_else(|| "queued".into()),
-                        )
-                    }),
+                ix.direct_project_tasks(id).map(|task| {
+                    (
+                        task.id.clone().unwrap_or_else(|| "?".into()),
+                        task.state.clone().unwrap_or_else(|| "queued".into()),
+                    )
+                }),
             );
-            let state = crate::model::selection_state(doc, key).unwrap_or_else(|| "queued".into());
-            let scope = project_breadcrumb(doc, Some(id));
+            let state = ix.selection_state(key).unwrap_or_else(|| "queued".into());
+            let scope = ix.project_breadcrumb(id);
             let mut scope_line = Line::new(width);
             scope_line.put(1.min(width), "scope", Style::dim(style::MUTED));
             scope_line.put(
@@ -2110,6 +2102,61 @@ mod tests {
     }
 
     #[test]
+    fn pane_regression_folded_project_keeps_status_beside_long_title() {
+        let doc: Doc = serde_json::from_value(serde_json::json!({
+            "dagr": 3,
+            "run": {"id": "folded-project"},
+            "projects": [{"id": "API", "title": "API migration with a long title that needs truncation"}],
+            "tasks": [{
+                "id": "BUILD", "title": "build", "kind": "impl", "project": "API",
+                "state": "blocked", "unblock": "approval", "deps": [], "attempts": []
+            }]
+        }))
+        .unwrap();
+        let folded = std::collections::HashSet::from(["project:API".to_string()]);
+        let scene = model::build(
+            &doc,
+            None,
+            None,
+            None,
+            &model::ViewOpts { zoom: None, folded: Some(&folded) },
+        );
+        assert!(!scene.rows.iter().any(|row| row.key == "BUILD"));
+        let row = scene.rows.iter().find(|row| row.key == "project:API").unwrap();
+        let rendered = compact_row(row, 48, false).0;
+        let plain = crate::select::plain(&rendered);
+
+        assert!(plain.contains("▸ ■ API · API migration"), "{plain:?}");
+        assert_eq!(column_of(&plain, "1 blocked"), 38);
+        assert!(rendered.contains(&format!("\x1b[38;5;{}m · API migration", style::FOLDED_TEXT)));
+    }
+
+    #[test]
+    fn pane_regression_folded_project_long_id_leaves_room_for_title_and_status() {
+        const ID: &str = "api-migration-workstream-project";
+        let doc: Doc = serde_json::from_value(serde_json::json!({
+            "dagr": 3,
+            "run": {"id": "folded-project"},
+            "projects": [{"id": ID, "title": "Release API compatibility"}],
+            "tasks": [{
+                "id": "BUILD", "title": "build", "kind": "impl", "project": ID,
+                "state": "blocked", "unblock": "approval", "deps": [], "attempts": []
+            }]
+        }))
+        .unwrap();
+        let key = format!("project:{ID}");
+        let folded = std::collections::HashSet::from([key.clone()]);
+        let scene = model::build(
+            &doc, None, None, None, &model::ViewOpts { zoom: None, folded: Some(&folded) },
+        );
+        let row = scene.rows.iter().find(|row| row.key == key).unwrap();
+        let plain = crate::select::plain(&compact_row(row, 48, false).0);
+        assert!(plain.contains("▸ ■ api-migration"), "{plain:?}");
+        assert!(plain.contains("… · Release"), "{plain:?}");
+        assert_eq!(column_of(&plain, "1 blocked"), 38);
+    }
+
+    #[test]
     fn hits_cover_rows_and_queue_in_both_layouts() {
         let doc = sample();
         for w in [150usize, 72] {
@@ -2399,6 +2446,70 @@ mod tests {
         .unwrap()
     }
 
+    fn queued_inspector_doc() -> Doc {
+        serde_json::from_value(serde_json::json!({
+            "dagr": 3,
+            "run": {"id": "queued-inspector"},
+            "tasks": [
+                {"id": "A", "title": "prerequisite", "kind": "impl",
+                 "state": "done", "deps": [], "attempts": []},
+                {"id": "R", "title": "assigned", "kind": "impl", "owner": "dev",
+                 "state": "queued", "deps": ["A"], "attempts": []},
+                {"id": "U", "title": "unowned", "kind": "impl",
+                 "state": "queued", "deps": [], "attempts": []},
+                {"id": "W", "title": "dependent", "kind": "impl", "owner": "dev",
+                 "state": "queued", "deps": ["A", "R"], "attempts": []},
+                {"id": "G", "title": "milestone", "kind": "gate", "owner": "lead",
+                 "state": "queued", "inputs": ["A"], "deps": [], "attempts": []},
+                {"id": "H", "title": "unowned milestone", "kind": "gate",
+                 "state": "queued", "inputs": ["A"], "deps": [], "attempts": []},
+                {"id": "Q", "title": "question", "kind": "question", "unblock": "operator input",
+                 "state": "queued", "deps": ["A"], "attempts": []}
+            ]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn pane_regression_ready_inspector_does_not_wait_on_completed_dependencies() {
+        let doc = queued_inspector_doc();
+        for (key, state, summary) in [
+            ("R", "READY", "ready · no unmet dependencies"),
+            ("W", "WAITING", "waits ✓ A · ○ R"),
+            ("G", "READY", "joins ✓ A"),
+        ] {
+            let lines = compact_inspector(&doc, Some(key), 72, None, &[]);
+            assert!(crate::select::plain(&lines[0]).contains(state), "{key}: {lines:?}");
+            let body = crate::select::plain(&lines[2]);
+            assert!(body.contains(summary), "{key}: {body}");
+        }
+    }
+
+    #[test]
+    fn pane_regression_unassigned_inspector_calls_for_assignment() {
+        let doc = queued_inspector_doc();
+        for (key, state, summary) in [
+            ("U", "UNASSIGNED", "needs assignment"),
+            ("H", "UNASSIGNED", "joins ✓ A · needs assignment"),
+            ("Q", "NEEDS_ANSWER", "needs operator input"),
+        ] {
+            let lines = compact_inspector(&doc, Some(key), 72, None, &[]);
+            assert!(crate::select::plain(&lines[0]).contains(state), "{key}: {lines:?}");
+            let body = crate::select::plain(&lines[2]);
+            assert!(body.contains(summary), "{key}: {body}");
+        }
+    }
+
+    #[test]
+    fn pane_regression_narrow_unassigned_gate_keeps_join_visible() {
+        let doc = queued_inspector_doc();
+        let lines = compact_inspector(&doc, Some("H"), 25, None, &[]);
+        let header = crate::select::plain(&lines[0]);
+        let body = crate::select::plain(&lines[2]);
+        assert!(header.contains("UNASSIGNED"), "{header}");
+        assert!(body.contains("joins ✓ A"), "{body}");
+    }
+
     #[test]
     fn compact_inspector_is_a_fixed_panel_and_reserves_model_effort_without_collision() {
         let doc = inspector_doc();
@@ -2598,21 +2709,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn focus_lens_uses_declared_causality_and_project_breadcrumbs() {
-        let doc = inspector_doc();
+    fn focus_frame(doc: &Doc, key: &str) -> Frame {
         let scene = model::build(
-            &doc,
-            Some("BUILD·a1"),
+            doc,
+            Some(key),
             None,
             None,
             &model::ViewOpts::default(),
         );
-        let frame = compose_with_inspector(
+        compose_with_inspector(
             &FrameInput {
-                doc: &doc,
+                doc,
                 scene: &scene,
-                selected: Some("BUILD·a1"),
+                selected: Some(key),
                 banner: None,
                 flash: None,
                 stale_min: None,
@@ -2623,7 +2732,12 @@ mod tests {
             },
             78,
             InspectorMode::Focus,
-        );
+        )
+    }
+
+    #[test]
+    fn focus_lens_uses_declared_causality_and_project_breadcrumbs() {
+        let frame = focus_frame(&inspector_doc(), "BUILD·a1");
         let graph = frame.lines[..frame.graph_end]
             .iter()
             .map(|line| crate::select::plain(line))
@@ -2637,6 +2751,85 @@ mod tests {
             "all direct dependents, including cross-project edges:\n{graph}"
         );
         assert!(frame.lines[frame.graph_end..].iter().any(|line| line.contains("[m] message")));
+    }
+
+    fn gate_inspector_doc() -> Doc {
+        let mut doc = inspector_doc();
+        doc.projects.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "UI", "title": "UI stream", "parent": "APP"
+            }))
+            .unwrap(),
+        );
+        let tasks: Vec<Task> = serde_json::from_value(serde_json::json!([
+            {"id": "INFERRED", "title": "API milestone", "kind": "gate", "state": "queued",
+             "inputs": ["PLAN", "BUILD"], "deps": [], "attempts": []},
+            {"id": "EXPLICIT", "title": "application milestone", "kind": "gate", "state": "queued",
+             "project": "APP", "inputs": ["BUILD"], "deps": [], "attempts": []},
+            {"id": "ROOT-JOIN", "title": "run milestone", "kind": "gate", "state": "queued",
+             "inputs": ["BUILD", "SHIP"], "deps": [], "attempts": []},
+            {"id": "UI-BUILD", "title": "build UI", "kind": "impl", "project": "UI",
+             "state": "queued", "deps": [], "attempts": []},
+            {"id": "APP-JOIN", "title": "API and UI milestone", "kind": "gate", "state": "queued",
+             "inputs": ["BUILD", "UI-BUILD"], "deps": [], "attempts": []}
+        ]))
+        .unwrap();
+        doc.tasks.as_mut().unwrap().extend(tasks);
+        doc
+    }
+
+    #[test]
+    fn pane_regression_gate_detail_shows_resolved_project_breadcrumb() {
+        let doc = gate_inspector_doc();
+        for (key, breadcrumb) in [
+            ("INFERRED", "Application / API stream"),
+            ("EXPLICIT", "Application"),
+            ("APP-JOIN", "Application"),
+            ("ROOT-JOIN", "run root"),
+        ] {
+            let frame = focus_frame(&doc, key);
+            let scope = crate::select::plain(&frame.lines[frame.graph_end - 6]);
+            assert_eq!(scope.trim().strip_prefix("scope").unwrap().trim(), breadcrumb);
+        }
+        let frame = focus_frame(&doc, "ROOT-JOIN");
+        let inputs = crate::select::plain(&frame.lines[frame.graph_end - 5]);
+        assert!(inputs.contains("BUILD") && inputs.contains("SHIP"), "{inputs}");
+    }
+
+    #[test]
+    fn pane_regression_project_detail_lists_direct_resolved_members() {
+        let doc = gate_inspector_doc();
+        for (key, expected, excluded) in [
+            ("project:API", &["BUILD", "INFERRED"][..], "EXPLICIT"),
+            ("project:APP", &["API", "EXPLICIT", "APP-JOIN"][..], "INFERRED"),
+        ] {
+            let frame = focus_frame(&doc, key);
+            let contents = crate::select::plain(&frame.lines[frame.graph_end - 1]);
+            assert!(contents.contains("contains"), "{key}: {contents}");
+            for &member in expected {
+                assert!(contents.contains(member), "{key}: missing {member}: {contents}");
+            }
+            for non_member in [excluded, "ROOT-JOIN"] {
+                assert!(!contents.contains(non_member), "{key}: unexpected {non_member}: {contents}");
+            }
+        }
+    }
+
+    #[test]
+    fn pane_regression_detail_treats_missing_project_parent_as_top_level() {
+        let mut doc = inspector_doc();
+        doc.projects[0].parent = Some("NOT-IN-RUN".into());
+        for (key, breadcrumb) in [
+            ("BUILD·a1", "Application / API stream"),
+            ("project:APP", "Application"),
+        ] {
+            let frame = focus_frame(&doc, key);
+            let scope = crate::select::plain(&frame.lines[frame.graph_end - 6]);
+            assert_eq!(scope.trim().strip_prefix("scope").unwrap().trim(), breadcrumb);
+        }
+        let frame = focus_frame(&doc, "project:APP");
+        let parent = crate::select::plain(&frame.lines[frame.graph_end - 5]);
+        assert!(parent.contains("· none"), "{parent}");
     }
 
     #[test]
